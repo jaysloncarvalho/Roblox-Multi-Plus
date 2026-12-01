@@ -342,6 +342,7 @@ namespace RobloxMultiByJayy
             bool previous = account.AutoReconnect;
             account.AutoReconnect = enabled;
             if (!SaveAccounts()) account.AutoReconnect = previous;
+            else if (!enabled) ClearSessionLogTracking(account.Username);
             else AddLog("Reconexão de @" + account.Username + (enabled ? " ativada." : " desativada."), "INFO", "CONFIG");
             UpdateModernAccounts();
         }
@@ -423,7 +424,7 @@ namespace RobloxMultiByJayy
                     reconnecting = reconnectingAccounts.Contains(account.Username);
                 bool starting = account.IsLaunching || pendingLaunches.Contains(account);
                 string state = reconnecting ? "Reconectando" : waiting ? "Aguardando reconexão" :
-                    starting ? "Iniciando" : active ? "Em jogo" : account.Status == NeedsSignIn || account.Status == UnconfirmedSession ?
+                    starting ? "Iniciando" : active ? "Em jogo" : account.Status == NeedsSignIn || account.Status == UnconfirmedSession || account.Status == TemporaryAuthFailure ?
                         account.Status : "Offline";
                 bool needsAttention = state == NeedsSignIn || state == UnconfirmedSession;
                 line.Dot.Fill = Palette(waiting || reconnecting || starting || needsAttention ? "Warn" : active ? "Good" : "Muted");

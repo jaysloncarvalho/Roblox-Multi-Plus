@@ -34,6 +34,8 @@ namespace RobloxMultiByJayy
                 };
                 if (!SaveModernSettings(changes)) return;
                 autoReconnectEnabled = automatic.IsChecked == true;
+                if (!autoReconnectEnabled)
+                    foreach (var account in accounts) ClearSessionLogTracking(account.Username);
                 reconnectAllOnSingleDrop = together.IsChecked == true;
                 autoReconnectGraceSec = graceSeconds;
                 autoReconnectIntervalSec = intervalSeconds;
@@ -85,7 +87,11 @@ namespace RobloxMultiByJayy
             if (!SaveAccounts())
                 foreach (var account in changed) account.AutoReconnect = !enabled;
             else
+            {
+                if (!enabled)
+                    foreach (var account in changed) ClearSessionLogTracking(account.Username);
                 AddLog(enabled ? "Reconexão ativada em todas as contas." : "Reconexão desativada em todas as contas.", "INFO", "CONFIG");
+            }
             UpdateModernAccounts();
         }
 

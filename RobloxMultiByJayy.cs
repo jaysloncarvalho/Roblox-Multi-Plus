@@ -532,7 +532,7 @@ namespace RobloxMultiByJayy
 
 
 
-        private bool accountAvatarWindowClosed;
+        private bool launcherClosed;
         private static readonly System.Net.Http.HttpClient avatarClient = CreateAvatarClient();
         private readonly Dictionary<string, Task<ImageSource>> avatarCache =
             new Dictionary<string, Task<ImageSource>>(StringComparer.OrdinalIgnoreCase);
@@ -1035,128 +1035,23 @@ namespace RobloxMultiByJayy
 
 
 
-                                        // Verificar padrões específicos de erro/desconexão
-
-                                        if (tail.IndexOf("Lost connection", StringComparison.OrdinalIgnoreCase) >= 0)
-
+                                        bool cleanExit = HasSessionLogMarker(tail, "destroyLuaApp", "Tearing down.");
+                                        if (cleanExit)
                                         {
-
-                                            isDisconnectOrCrash = true;
-
-                                            detectedReason = "Perda de conexão com o servidor (Lost connection)";
-
+                                            isNetDown = false;
+                                            isStartupCrash = false;
+                                            ClearSessionLogTracking(d);
                                         }
-
-                                        else if (tail.IndexOf("Disconnected from game", StringComparison.OrdinalIgnoreCase) >= 0 ||
-
-                                                 tail.IndexOf("Disconnected from server", StringComparison.OrdinalIgnoreCase) >= 0 ||
-
-                                                 tail.IndexOf("Client has been disconnected", StringComparison.OrdinalIgnoreCase) >= 0)
-
-                                        {
-
-                                            isDisconnectOrCrash = true;
-
-                                            detectedReason = "Sessão desconectada da partida";
-
-                                        }
-
-                                        else if (tail.IndexOf("1025", StringComparison.OrdinalIgnoreCase) >= 0 ||
-
-                                                 tail.IndexOf("10051", StringComparison.OrdinalIgnoreCase) >= 0 ||
-
-                                                 tail.IndexOf("HttpError: ConnectFail", StringComparison.OrdinalIgnoreCase) >= 0 ||
-
-                                                 tail.IndexOf("HttpError: DnsResolve", StringComparison.OrdinalIgnoreCase) >= 0 ||
-
-                                                 tail.IndexOf("Recv failure", StringComparison.OrdinalIgnoreCase) >= 0 ||
-
-                                                 tail.IndexOf("Failed ws recv", StringComparison.OrdinalIgnoreCase) >= 0 ||
-
-                                                 tail.IndexOf("Could not resolve host", StringComparison.OrdinalIgnoreCase) >= 0)
-
-                                        {
-
-                                            isDisconnectOrCrash = true;
-
-                                            detectedReason = "Erro de conexão / Queda de rede (Erro 1025 / DNS)";
-
-                                        }
-
-                                        else if (tail.IndexOf("You have been kicked", StringComparison.OrdinalIgnoreCase) >= 0)
-
-                                        {
-
-                                            isDisconnectOrCrash = true;
-
-                                            detectedReason = "Jogador expulso da partida";
-
-                                        }
-
-                                        else if (tail.IndexOf("This game has been disconnected", StringComparison.OrdinalIgnoreCase) >= 0)
-
-                                        {
-
-                                            isDisconnectOrCrash = true;
-
-                                            detectedReason = "Desconexão detectada (Erro 264)";
-
-                                        }
-
-                                        else if (tail.IndexOf("Error code 277", StringComparison.OrdinalIgnoreCase) >= 0 ||
-
-                                                 tail.IndexOf("Error code 268", StringComparison.OrdinalIgnoreCase) >= 0 ||
-
-                                                 tail.IndexOf("Error code 279", StringComparison.OrdinalIgnoreCase) >= 0)
-
-                                        {
-
-                                            isDisconnectOrCrash = true;
-
-                                            detectedReason = "Erro de conexão detectado nos logs";
-
-                                        }
-
-                                        else if (tail.IndexOf("Client:Disconnect", StringComparison.OrdinalIgnoreCase) >= 0 ||
-
-                                                 tail.IndexOf("Destroying MegaReplicator", StringComparison.OrdinalIgnoreCase) >= 0)
-
-                                        {
-
-                                            isDisconnectOrCrash = true;
-
-                                            detectedReason = "Desconexão do cliente Roblox";
-
-                                        }
-
                                         else
-
                                         {
-
-                                            // Se NÃO houve erro de rede, verificar se foi fechamento limpo voluntário pelo usuário
-
-                                            bool isCleanUserExit = tail.IndexOf("destroyLuaApp", StringComparison.OrdinalIgnoreCase) >= 0 ||
-
-                                                                   tail.IndexOf("Tearing down.", StringComparison.OrdinalIgnoreCase) >= 0;
-
-                                            if (!isCleanUserExit)
-
-                                            {
-
-                                                isDisconnectOrCrash = true;
-
-                                                detectedReason = "Encerramento inesperado do Roblox (Crash)";
-
-                                            }
-
+                                            string reason;
+                                            isDisconnectOrCrash = true;
+                                            detectedReason = GetLatestSessionLogSignal(tail, false, out reason) == SessionLogSignal.Disconnected
+                                                ? reason : "Encerramento inesperado do Roblox";
                                         }
-
                                     }
-
                                 }
-
                             }
-
                             catch { }
 
                         }
@@ -1183,7 +1078,7 @@ namespace RobloxMultiByJayy
                         {
                             lock (reconnectingAccounts)
                             {
-                                if (!reconnectingAccounts.Contains(closedAcc.Username) && !isReconnectingAll)
+                                if (!reconnectingAccounts.Contains(closedAcc.Username))
                                 {
                                     string reason = isNetDown ? "Queda de conexão com a internet detectada" :
                                                     (isStartupCrash ? "Falha na inicialização do Roblox" : detectedReason);
@@ -1774,7 +1669,7 @@ namespace RobloxMultiByJayy
             {
                 await Dispatcher.InvokeAsync(() =>
                 {
-                    if (accountAvatarWindowClosed) return;
+                    if (launcherClosed) return;
                     avatar.Source = image;
                     avatar.Visibility = Visibility.Visible;
                     fallback.Visibility = Visibility.Collapsed;
@@ -1910,7 +1805,7 @@ namespace RobloxMultiByJayy
 
         protected override void OnClosed(EventArgs e)
         {
-            accountAvatarWindowClosed = true;
+            launcherClosed = true;
             if (resourceTimer != null) resourceTimer.Stop();
             RestorePlayerPerformance();
             if (logWatcherTimer != null) logWatcherTimer.Stop();
@@ -2600,11 +2495,12 @@ namespace RobloxMultiByJayy
 
 
 
-        private static string GetRobloxAuthTicket(string cookie, string placeId)
+        private static string GetRobloxAuthTicket(string cookie, string placeId, out bool invalidSession)
 
 
 
         {
+            invalidSession = false;
 
 
 
@@ -2652,6 +2548,7 @@ namespace RobloxMultiByJayy
 
 
 
+                    csrfReq.Timeout = 10000;
                     csrfReq.AllowAutoRedirect = false;
                     csrfReq.Method = "POST";
 
@@ -2697,11 +2594,11 @@ namespace RobloxMultiByJayy
 
 
 
-                        HttpWebResponse resp = (HttpWebResponse)wex.Response;
-
-
-
-                        csrfToken = resp.Headers["x-csrf-token"];
+                        using (var resp = (HttpWebResponse)wex.Response)
+                        {
+                            invalidSession = resp.StatusCode == HttpStatusCode.Unauthorized;
+                            csrfToken = resp.Headers["x-csrf-token"];
+                        }
 
 
 
@@ -2721,6 +2618,7 @@ namespace RobloxMultiByJayy
 
 
 
+                authReq.Timeout = 10000;
                 authReq.AllowAutoRedirect = false;
                 authReq.Method = "POST";
 
@@ -2790,25 +2688,13 @@ namespace RobloxMultiByJayy
 
 
 
-            catch
-
-
-
+            catch (WebException error)
             {
-
-
-
+                using (var response = error.Response as HttpWebResponse)
+                    invalidSession = response != null && response.StatusCode == HttpStatusCode.Unauthorized;
                 return null;
-
-
-
             }
-
-
-
         }
-
-
 
         private void StartAutoReconnectWatcher()
 
@@ -2875,73 +2761,11 @@ namespace RobloxMultiByJayy
             return 0;
         }
 
-        private string FindRobloxLogForAccount(AccountItem acc)
+        private string FindRobloxLogForAccount(string username, long userId, DateTime procStartUtc)
         {
             try
             {
-                if (acc == null) return null;
-
-                // 0. Garantir resolucao de UserId caso ausente
-                if (acc.UserId <= 0)
-                {
-                    if (!string.IsNullOrEmpty(acc.Cookie))
-                    {
-                        try
-                        {
-                            long uid = 0;
-                            ResolveUsernameAndIdFromCookie(acc.Cookie, out uid);
-                            if (uid > 0)
-                            {
-                                acc.UserId = uid;
-                                SaveAccounts();
-                            }
-                        }
-                        catch { }
-                    }
-
-                    if (acc.UserId <= 0 && !string.IsNullOrEmpty(acc.Username))
-                    {
-                        try
-                        {
-                            long resolvedUid = ResolveUserIdFromUsername(acc.Username);
-                            if (resolvedUid > 0)
-                            {
-                                acc.UserId = resolvedUid;
-                                SaveAccounts();
-                            }
-                        }
-                        catch { }
-                    }
-                }
-
-                // 1. Identificar o processo ativo da conta e seu timestamp de inicio
-                int targetPid = 0;
-                lock (runningAccountPids)
-                {
-                    runningAccountPids.TryGetValue(acc.Username, out targetPid);
-                }
-
-                DateTime procStartUtc = DateTime.MinValue;
-                if (targetPid > 0)
-                {
-                    try
-                    {
-                        Process p = Process.GetProcessById(targetPid);
-                        if (!p.HasExited)
-                        {
-                            procStartUtc = p.StartTime.ToUniversalTime();
-                        }
-                        else
-                        {
-                            targetPid = 0;
-                        }
-                    }
-                    catch
-                    {
-                        targetPid = 0;
-                    }
-                }
-
+                if (userId <= 0) userId = ResolveUserIdFromUsername(username);
                 string logDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Roblox\logs");
                 if (!Directory.Exists(logDir)) return null;
 
@@ -2970,14 +2794,14 @@ namespace RobloxMultiByJayy
                 {
                     foreach (var kvp in accountLogFiles)
                     {
-                        if (!kvp.Key.Equals(acc.Username, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(kvp.Value))
+                        if (!kvp.Key.Equals(username, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(kvp.Value))
                         {
                             claimedFiles.Add(kvp.Value);
                         }
                     }
                 }
 
-                string targetUidPattern = (acc.UserId > 0) ? ("userid:" + acc.UserId) : null;
+                string targetUidPattern = (userId > 0) ? ("userid:" + userId) : null;
 
                 // 2. CORRELACAO EXATA POR USERID NA SESSAO REAL DO JOGO:
                 // [FLog::GameJoinLoadTime] Report game_join_loadtime: ... userid:<UserId>,
@@ -3070,8 +2894,51 @@ namespace RobloxMultiByJayy
         }
 
 
-        private void CheckRobloxLogsForDisconnections()
+        private bool readingPlayerLogs;
+
+        private async void CheckRobloxLogsForDisconnections()
         {
+            if (readingPlayerLogs || vaultLocked) return;
+            readingPlayerLogs = true;
+            try { await ScanPlayerLogsAsync(); }
+            finally { readingPlayerLogs = false; }
+        }
+
+        private sealed class PlayerLogRead
+        {
+            internal string Text;
+            internal long Next;
+            internal bool Initial;
+        }
+
+        private static PlayerLogRead ReadPlayerLog(string path, long offset)
+        {
+            const int limit = 256 * 1024;
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            {
+                long length = stream.Length;
+                bool initial = offset <= 0;
+                if (offset > length) offset = 0;
+                long start = Math.Max(offset, length - limit);
+                stream.Position = start;
+                var bytes = new byte[(int)(length - start)];
+                int read = 0;
+                while (read < bytes.Length)
+                {
+                    int n = stream.Read(bytes, read, bytes.Length - read);
+                    if (n == 0) break;
+                    read += n;
+                }
+                int end = read == 0 ? 0 : Array.LastIndexOf(bytes, (byte)10, read - 1) + 1;
+                int begin = start > offset && end > 0 ? Array.IndexOf(bytes, (byte)10) + 1 : 0;
+                return new PlayerLogRead { Text = Encoding.UTF8.GetString(bytes, begin, end - begin),
+                    Next = start + end, Initial = initial };
+            }
+        }
+
+        private async Task ScanPlayerLogsAsync()
+        {
+            int scanEpoch = vaultEpoch;
             if (vaultLocked) return;
             if (++discordPresenceCounter % 3 == 0)
             {
@@ -3088,7 +2955,7 @@ namespace RobloxMultiByJayy
                     if (manualClosedAccounts.Contains(acc.Username)) continue;
                     lock (reconnectingAccounts)
                     {
-                        if (reconnectingAccounts.Contains(acc.Username) || isReconnectingAll) continue;
+                        if (reconnectingAccounts.Contains(acc.Username)) continue;
                     }
 
                     int pid = 0;
@@ -3101,9 +2968,11 @@ namespace RobloxMultiByJayy
                     {
                         try
                         {
-                            Process p = Process.GetProcessById(pid);
-                            if (p.HasExited) continue;
-                            procStartUtc = p.StartTime.ToUniversalTime();
+                            using (var p = Process.GetProcessById(pid))
+                            {
+                                if (p.HasExited) continue;
+                                procStartUtc = p.StartTime.ToUniversalTime();
+                            }
                         }
                         catch
                         {
@@ -3133,7 +3002,10 @@ namespace RobloxMultiByJayy
 
                     if (string.IsNullOrEmpty(logPath) || !File.Exists(logPath))
                     {
-                        logPath = FindRobloxLogForAccount(acc);
+                        long userId = acc.UserId;
+                        string username = acc.Username;
+                        logPath = await Task.Run(() => FindRobloxLogForAccount(username, userId, procStartUtc));
+                        if (vaultEpoch != scanEpoch || !CanReconnect(acc) || !IsLiveSession(username, pid)) continue;
                         if (!string.IsNullOrEmpty(logPath))
                         {
                             lock (accountLogFiles)
@@ -3159,28 +3031,16 @@ namespace RobloxMultiByJayy
                         accountLogOffsets.TryGetValue(acc.Username, out lastOffset);
                     }
 
-                    using (FileStream fs = new FileStream(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
                     {
-                        if (fs.Length <= lastOffset)
+                        var batch = await Task.Run(() => ReadPlayerLog(logPath, lastOffset));
+                        string currentPath;
+                        if (vaultEpoch != scanEpoch || !CanReconnect(acc) ||
+                            !accountLogFiles.TryGetValue(acc.Username, out currentPath) || currentPath != logPath ||
+                            !IsLiveSession(acc.Username, pid)) continue;
+                        accountLogOffsets[acc.Username] = batch.Next;
+                        if (batch.Text.Length > 0)
                         {
-                            continue;
-                        }
-
-                        fs.Seek(lastOffset, SeekOrigin.Begin);
-                        int toRead = (int)(fs.Length - lastOffset);
-                        byte[] chunk = new byte[toRead];
-                        int read = fs.Read(chunk, 0, toRead);
-                        int complete = read == 0 ? 0 : Array.LastIndexOf(chunk, (byte)10, read - 1) + 1;
-                        if (complete == 0) continue;
-                        lock (accountLogOffsets)
-                        {
-                            accountLogOffsets[acc.Username] = lastOffset + complete;
-                        }
-
-                        if (read > 0)
-                        {
-                            string text = Encoding.UTF8.GetString(chunk, 0, complete);
-
+                            string text = batch.Text;
                             // A. Deteccao de Jogo / PlaceId / JobId
                             string detectedPlaceId = null;
                             string detectedJobId = null;
@@ -3251,7 +3111,7 @@ namespace RobloxMultiByJayy
                             }
 
                             string reason;
-                            var signal = GetLatestSessionLogSignal(text, lastOffset == 0, out reason);
+                            var signal = GetLatestSessionLogSignal(text, batch.Initial, out reason);
                             if (signal == SessionLogSignal.Recovered || signal == SessionLogSignal.Teleport)
                             {
                                 if (signal == SessionLogSignal.Recovered)
@@ -3290,7 +3150,7 @@ namespace RobloxMultiByJayy
                 }
                 catch { }
             }
-            if (autoReconnectEnabled)
+            if (autoReconnectEnabled && !vaultLocked && !launcherClosed && scanEpoch == vaultEpoch)
             {
                 List<string> suspectedUsers;
                 lock (accountSuspectedDisconnectTime)
@@ -3298,6 +3158,8 @@ namespace RobloxMultiByJayy
                     suspectedUsers = new List<string>(accountSuspectedDisconnectTime.Keys);
                 }
 
+                if (suspectedUsers.Count > 0 && !await Task.Run(() => CheckInternetDirect())) return;
+                if (launcherClosed || vaultLocked || scanEpoch != vaultEpoch) return;
                 foreach (var u in suspectedUsers)
                 {
                     if (manualClosedAccounts.Contains(u))
@@ -3329,16 +3191,8 @@ namespace RobloxMultiByJayy
                             lock (accountSuspectedDisconnectTime)
                             {
                                 accountSuspectedReason.TryGetValue(u, out reason);
-                                accountSuspectedDisconnectTime.Remove(u);
-                                accountSuspectedReason.Remove(u);
                             }
-
-                            Dispatcher.Invoke(() =>
-                            {
-                                AddLog("Desconexão confirmada para @" + u + " após a tolerância configurada.", "WARN", "RECONNECT");
-                            });
-
-                            TriggerAutoReconnect(sAcc, reason);
+                            if (!TriggerAutoReconnect(sAcc, reason)) continue;
                             return; // Reinicio geral disparado
                         }
                     }
@@ -3349,7 +3203,7 @@ namespace RobloxMultiByJayy
 
         private bool CanReconnect(AccountItem account)
         {
-            return !vaultLocked && account != null && accounts.Contains(account) && autoReconnectEnabled && account.AutoReconnect &&
+            return !launcherClosed && !vaultLocked && account != null && accounts.Contains(account) && autoReconnectEnabled && account.AutoReconnect &&
                 !manualClosedAccounts.Contains(account.Username) && account.Status != NeedsSignIn &&
                 account.Status != UnconfirmedSession;
         }
@@ -3370,18 +3224,21 @@ namespace RobloxMultiByJayy
             finally { reconnectLaunchLock.Release(); }
         }
 
-        private void TriggerAutoReconnect(AccountItem account, string reason)
+        private bool TriggerAutoReconnect(AccountItem account, string reason)
         {
-            if (!CanReconnect(account)) return;
+            if (!CanReconnect(account) || account.IsLaunching) return false;
             var targets = SelectReconnectTargets(account);
             lock (reconnectingAccounts)
             {
-                if (isReconnectingAll || targets.Exists(target => reconnectingAccounts.Contains(target.Username))) return;
+                if (isReconnectingAll || targets.Exists(target => reconnectingAccounts.Contains(target.Username))) return false;
                 isReconnectingAll = targets.Count > 1;
                 foreach (var target in targets) reconnectingAccounts.Add(target.Username);
             }
 
+            accountSuspectedDisconnectTime.Remove(account.Username);
+            accountSuspectedReason.Remove(account.Username);
             RunReconnectAsync(account, reason, targets);
+            return true;
         }
 
         private List<AccountItem> SelectReconnectTargets(AccountItem trigger)
@@ -3419,7 +3276,14 @@ namespace RobloxMultiByJayy
                 int dispatched = 0;
                 foreach (var target in restart)
                 {
-                    if (await ReconnectSingleAccountSafeAsync(target))
+                    bool launched = false;
+                    for (int attempt = 0; attempt < 3 && CanReconnect(target) && !IsAccountRunning(target); attempt++)
+                    {
+                        if (attempt > 0) await Task.Delay(TimeSpan.FromSeconds(Math.Max(2, autoReconnectCooldownSec)));
+                        launched = await ReconnectSingleAccountSafeAsync(target);
+                        if (launched || target.Status != TemporaryAuthFailure) break;
+                    }
+                    if (launched)
                     {
                         dispatched++;
                         if (target != restart[restart.Count - 1]) await Task.Delay(launchDelayMs);

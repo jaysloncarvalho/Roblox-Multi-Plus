@@ -148,6 +148,7 @@ namespace RobloxMultiByJayy
             finally { foreach (var process in processes) process.Dispose(); }
         }
 
+        private const string TemporaryAuthFailure = "Autenticação indisponível";
         private const string NeedsSignIn = "Precisa entrar novamente";
         private const string UnconfirmedSession = "Sessão não confirmada";
 
@@ -376,12 +377,14 @@ namespace RobloxMultiByJayy
             {
                 SetStatus("Autenticando @" + account.Username + "…");
                 string cookie = account.Cookie;
-                string ticket = string.IsNullOrEmpty(cookie) ? null : await Task.Run(() => GetRobloxAuthTicket(cookie, place));
+                bool invalidSession = string.IsNullOrEmpty(cookie);
+                string ticket = invalidSession ? null : await Task.Run(() => GetRobloxAuthTicket(cookie, place, out invalidSession));
                 if (vaultLocked || authorization != vaultEpoch || !accounts.Contains(account) || (reconnect && !CanReconnect(account))) return false;
                 if (string.IsNullOrEmpty(ticket))
                 {
-                    account.Status = NeedsSignIn;
-                    string message = "Não foi possível autenticar @" + account.Username + ". Entre novamente ou verifique a conexão.";
+                    account.Status = invalidSession ? NeedsSignIn : TemporaryAuthFailure;
+                    string message = invalidSession ? "Entre novamente na conta @" + account.Username + "." :
+                        "Autenticação temporariamente indisponível para @" + account.Username + ".";
                     SetStatus(message);
                     AddLog(message, "WARN", "ROBLOX");
                     return false;
